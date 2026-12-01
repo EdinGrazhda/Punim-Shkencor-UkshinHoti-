@@ -4,7 +4,8 @@ import { z } from "zod";
 
 export type SessionEvent = { id: string; at: number; type: string; playerId?: string; payload?: unknown };
 export type AnswerResult = { accepted: boolean; duplicate?: boolean; reason?: string };
-type Answer = { playerId: string; questionIndex: number; optionIndex: number; submittedAt: number; idempotencyKey: string; score: ScoreBreakdown };
+// responseMs: time from the question appearing to the answer, pauses excluded (missing in sessions saved before it was recorded)
+type Answer = { playerId: string; questionIndex: number; optionIndex: number; submittedAt: number; idempotencyKey: string; score: ScoreBreakdown; responseMs?: number };
 type BonusOffer = 150 | 300 | "hack";
 type BonusSelection = { boxIndex: number; kind: "points" | "hack"; points: number; targetId?: string; stolen?: number; soloFallback?: boolean };
 type PlayerResult = {
@@ -48,6 +49,7 @@ const persistedSessionSchema = z.object({
     submittedAt: z.number().nonnegative(),
     idempotencyKey: z.string(),
     score: z.object({ base: z.number(), speedBonus: z.number(), streakBonus: z.number(), total: z.number() }),
+    responseMs: z.number().nonnegative().optional(),
   })),
   scores: z.array(z.tuple([z.string(), z.number()])),
   streaks: z.array(z.tuple([z.string(), z.number()])),
@@ -290,8 +292,9 @@ export class AuthoritativeSession {
     const previousStreak = this.streaks.get(playerId) ?? 0;
     const correct = request.optionIndex === question.correctOption;
     const effectiveTimeLimitMs = Math.max(1, this.deadlineAt - this.questionStartedAt);
-    const score = calculateScore(correct, this.now() - this.questionStartedAt, effectiveTimeLimitMs, correct ? previousStreak + 1 : 0);
-    const answer = { playerId, questionIndex: this.currentIndex, optionIndex: request.optionIndex, submittedAt: this.now(), idempotencyKey: request.idempotencyKey, score };
+    const responseMs = Math.max(0, this.now() - this.questionStartedAt);
+    const score = calculateScore(correct, responseMs, effectiveTimeLimitMs, correct ? previousStreak + 1 : 0);
+    const answer: Answer = { playerId, questionIndex: this.currentIndex, optionIndex: request.optionIndex, submittedAt: this.now(), idempotencyKey: request.idempotencyKey, score, responseMs };
     this.answers.push(answer); this.scores.set(playerId, (this.scores.get(playerId) ?? 0) + score.total); this.streaks.set(playerId, correct ? previousStreak + 1 : 0);
     this.xp.set(playerId, (this.xp.get(playerId) ?? 0) + (correct ? 100 : 10));
     const result = { accepted: true }; this.idempotency.set(idempotencyKey, result); this.emit("answer.accepted", { playerId, questionIndex: this.currentIndex }); return result;
@@ -452,6 +455,7 @@ export class AuthoritativeSession {
         correctAnswer: question.options[question.correctOption]!,
         correct: answer?.optionIndex === question.correctOption,
         score: (answer?.score.total ?? 0) + (this.scoreAdjustments.get(`${questionIndex}:${playerId}`) ?? 0),
+        ...(answer?.responseMs !== undefined ? { responseMs: answer.responseMs } : {}),
       };
     });
   }

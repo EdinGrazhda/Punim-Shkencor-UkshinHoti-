@@ -238,4 +238,32 @@ describe("authoritative session", () => {
     session.tick();
     expect(session.state().phase).toBe("ended");
   });
+
+  it("records how long each answer took, excluding pauses, and survives a restore", () => {
+    let now = 10_000;
+    const quiz: GameSnapshot = { id: "quiz-rt", title: "Timing", questions: [{ id: "q1", prompt: "2+2?", options: ["3", "4"], correctOption: 1, timeLimitMs: 20_000 }] };
+    const session = new AuthoritativeSession("RTM123", quiz, () => now);
+    const ada = session.join("Ada", "player-rt-1");
+    session.command({ type: "start" });
+    now += 3_000;
+    session.command({ type: "pause" });
+    now += 60_000; // a long pause must not count as thinking time
+    session.command({ type: "resume" });
+    now += 1_500;
+    expect(session.answer(ada.id, { questionIndex: 0, optionIndex: 1, idempotencyKey: "00000000-0000-4000-8000-000000000901" }).accepted).toBe(true);
+    expect(session.answerBreakdown(ada.id)[0]).toMatchObject({ answered: true, correct: true, responseMs: 4_500 });
+    const restored = AuthoritativeSession.restore(session.toPersistence());
+    expect(restored.answerBreakdown(ada.id)[0]?.responseMs).toBe(4_500);
+  });
+
+  it("restores sessions saved before response times were recorded", () => {
+    const session = new AuthoritativeSession("OLD123", snapshot, () => 1_000);
+    const ada = session.join("Ada", "player-old-1");
+    session.command({ type: "start" });
+    session.answer(ada.id, { questionIndex: 0, optionIndex: 1, idempotencyKey: "00000000-0000-4000-8000-000000000902" });
+    const saved = session.toPersistence() as { answers: Array<Record<string, unknown>> };
+    for (const answer of saved.answers) delete answer.responseMs;
+    const restored = AuthoritativeSession.restore(saved as never);
+    expect(restored.answerBreakdown(ada.id)[0]).not.toHaveProperty("responseMs");
+  });
 });
