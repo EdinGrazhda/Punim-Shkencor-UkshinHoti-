@@ -233,6 +233,17 @@ export function calculateScore(correct: boolean, elapsedMs: number, timeLimitMs:
   return { base: 1000, speedBonus, streakBonus, total: 1000 + speedBonus + streakBonus };
 }
 
+// Language models usually list the correct option first. Every game gets a fresh option order so that the
+// position of the answer carries no information; the stored quiz keeps its original order.
+export function shuffleOptions<T>(options: readonly T[], random: () => number = Math.random): T[] {
+  const shuffled = [...options];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const swapIndex = Math.floor(random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex]!, shuffled[index]!];
+  }
+  return shuffled;
+}
+
 export const gameSnapshotFromApprovedQuestions = (input: {
   id: string;
   title: string;
@@ -243,17 +254,20 @@ export const gameSnapshotFromApprovedQuestions = (input: {
     timeLimitMs?: number;
     explanation?: string;
   }>;
-}): GameSnapshot => GameSnapshot.parse({
+}, random: () => number = Math.random): GameSnapshot => GameSnapshot.parse({
   id: input.id,
   title: input.title,
-  questions: input.questions.map((question) => ({
-    id: question.id,
-    prompt: question.prompt,
-    options: question.options.map((option) => option.text),
-    correctOption: question.options.findIndex((option) => option.isCorrect),
-    timeLimitMs: question.timeLimitMs ?? 10_000,
-    ...(question.explanation ? { explanation: question.explanation } : {}),
-  })),
+  questions: input.questions.map((question) => {
+    const options = shuffleOptions(question.options, random);
+    return {
+      id: question.id,
+      prompt: question.prompt,
+      options: options.map((option) => option.text),
+      correctOption: options.findIndex((option) => option.isCorrect),
+      timeLimitMs: question.timeLimitMs ?? 10_000,
+      ...(question.explanation ? { explanation: question.explanation } : {}),
+    };
+  }),
 });
 
 export const reviewQuestionUpdateSchema = z.object({

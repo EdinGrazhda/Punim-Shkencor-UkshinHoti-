@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { GameSnapshot, HostCommand, JoinRequest, gameSnapshotFromApprovedQuestions, generatedQuestionSchema, reviewQuestionSaveSchema } from "./index.js";
+import { GameSnapshot, HostCommand, JoinRequest, gameSnapshotFromApprovedQuestions, generatedQuestionSchema, reviewQuestionSaveSchema, shuffleOptions } from "./index.js";
+
+// Math.floor(0.9999999 * (i + 1)) === i, so this "random" source leaves every option where it is.
+const keepOrder = () => 0.9999999;
 
 describe("teacher quiz contracts", () => {
   it("supports optional display names for assigned classroom aliases and validates lobby controls", () => {
@@ -38,13 +41,13 @@ describe("teacher quiz contracts", () => {
   it("exports approved questions in Edin's runtime snapshot shape", () => {
     expect(gameSnapshotFromApprovedQuestions({
       id: "quiz-1", title: "Water", questions: [{ id: "q-1", prompt: "Freezing point?", explanation: "The lesson states that water freezes at 0°C.", options: [{ text: "0°C", isCorrect: true }, { text: "100°C", isCorrect: false }] }],
-    })).toEqual({ id: "quiz-1", title: "Water", questions: [{ id: "q-1", prompt: "Freezing point?", options: ["0°C", "100°C"], correctOption: 0, timeLimitMs: 10_000, explanation: "The lesson states that water freezes at 0°C." }] });
+    }, keepOrder)).toEqual({ id: "quiz-1", title: "Water", questions: [{ id: "q-1", prompt: "Freezing point?", options: ["0°C", "100°C"], correctOption: 0, timeLimitMs: 10_000, explanation: "The lesson states that water freezes at 0°C." }] });
   });
 
   it("keeps the Edin-optional explanation optional for existing approved quizzes", () => {
     expect(gameSnapshotFromApprovedQuestions({
       id: "quiz-2", title: "Without explanation", questions: [{ id: "q-2", prompt: "Question?", options: [{ text: "A", isCorrect: true }, { text: "B", isCorrect: false }] }],
-    })).toEqual({ id: "quiz-2", title: "Without explanation", questions: [{ id: "q-2", prompt: "Question?", options: ["A", "B"], correctOption: 0, timeLimitMs: 10_000 }] });
+    }, keepOrder)).toEqual({ id: "quiz-2", title: "Without explanation", questions: [{ id: "q-2", prompt: "Question?", options: ["A", "B"], correctOption: 0, timeLimitMs: 10_000 }] });
   });
 
   it("keeps existing snapshots fixed by default and requires a duration for repeat mode", () => {
@@ -53,5 +56,27 @@ describe("teacher quiz contracts", () => {
     expect(GameSnapshot.safeParse({ ...fixed, sessionMode: "timed-repeat" }).success).toBe(false);
     expect(GameSnapshot.parse({ ...fixed, sessionMode: "timed-repeat", sessionDurationMs: 10 * 60_000 })).toMatchObject({ sessionMode: "timed-repeat", sessionDurationMs: 10 * 60_000 });
     expect(GameSnapshot.safeParse({ ...fixed, sessionMode: "timed-repeat", sessionDurationMs: 30_000 }).success).toBe(false);
+  });
+
+  it("shuffles the options of every game and moves the correct index with them", () => {
+    const question = { id: "q-1", prompt: "Which tag starts an ordered list?", options: [
+      { text: "<ol>", isCorrect: true }, { text: "<ul>", isCorrect: false }, { text: "<li>", isCorrect: false }, { text: "<dl>", isCorrect: false }] };
+    const reverse = () => 0; // swaps every position with index 0 in turn
+    const snapshot = gameSnapshotFromApprovedQuestions({ id: "quiz-3", title: "Lists", questions: [question] }, reverse);
+    const played = snapshot.questions[0]!;
+    expect(played.options).toHaveLength(4);
+    expect([...played.options].sort()).toEqual(["<dl>", "<li>", "<ol>", "<ul>"]);
+    expect(played.options[played.correctOption]).toBe("<ol>");
+    expect(played.correctOption).not.toBe(0);
+  });
+
+  it("spreads the correct answer over all positions across many games", () => {
+    const options = [{ text: "right", isCorrect: true }, { text: "w1", isCorrect: false }, { text: "w2", isCorrect: false }, { text: "w3", isCorrect: false }];
+    const counts = [0, 0, 0, 0];
+    let seed = 42; // small deterministic LCG so the test never flakes
+    const random = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+    for (let game = 0; game < 4000; game++) counts[shuffleOptions(options, random).findIndex((option) => option.isCorrect)]! += 1;
+    for (const count of counts) expect(count).toBeGreaterThan(850);
+    for (const count of counts) expect(count).toBeLessThan(1150);
   });
 });
