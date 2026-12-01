@@ -309,3 +309,47 @@ export const quizReorderSchema = z.object({ quizId: quizIdSchema, orderedQuestio
 
 export const teacherIpcErrorSchema = z.object({ code: z.string(), message: z.string() });
 export const teacherIpcResultSchema = <T extends z.ZodTypeAny>(data: T) => z.object({ ok: z.literal(true), data }).or(z.object({ ok: z.literal(false), error: teacherIpcErrorSchema }));
+
+// ---- Item review warnings -------------------------------------------------------------------------------
+// Rule-based checks for common item-writing flaws in generated questions, shown to the teacher before
+// approval. They mirror the flaws found in the November 2026 classroom pilot.
+export type ReviewWarningCode = "source-reference" | "lesson-plan" | "near-duplicate" | "uninformative-key" | "few-options";
+export type ReviewWarning = { code: ReviewWarningCode; message: string; relatedIndex?: number };
+type ReviewableQuestion = { prompt: string; options: Array<{ text: string; isCorrect: boolean }> };
+
+const SOURCE_REFERENCE = [
+  /\b(block|blloku|blloqe|section|seksioni)\s*#?\d+/i,
+  /\bwhich (block|section|example)\b/i,
+  /\b(example|shembull(?:i)?|figure|figura|table|tabela|slide|slajdi)\s*#?\d+/i,
+  /\bcircled number\b|\bnumber\s*\d+\s+in the (lesson|text|document)\b/i,
+  /\b(key facts|the summary|box model summary|provided (code )?example|the code example|the (above|following) (text|code|passage))\b/i,
+];
+const LESSON_PLAN = [
+  /\b(coursework|homework|previous lesson|before teaching|review of the previous|lesson plan|class activity|uploaded? to github|after finishing the review)\b/i,
+  /\b(detyr[aë] (e|të) shtëpisë|ora e kaluar|plani i orës|para mësimit)\b/i,
+];
+const UNINFORMATIVE_KEY = /^(the following( values)?|all of the above|none of the above|see above|as stated|të gjitha më lart|asnjë nga më lart)\.?$/i;
+const STOP = new Set(["the", "a", "an", "of", "to", "in", "is", "are", "what", "which", "how", "does", "do", "for", "and", "or", "on", "at", "by", "with", "according", "lesson", "used", "can", "be", "that", "this", "it", "its", "të", "e", "i", "në", "dhe", "çfarë", "cili", "cila", "si"]);
+const words = (text: string) => new Set(text.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s-]/gu, " ").split(/\s+/).filter(w => w.length > 1 && !STOP.has(w)));
+const jaccard = (a: Set<string>, b: Set<string>) => { const inter = [...a].filter(x => b.has(x)).length; const union = new Set([...a, ...b]).size; return union ? inter / union : 0; };
+
+export function reviewWarnings(questions: ReviewableQuestion[]): ReviewWarning[][] {
+  const keyText = (q: ReviewableQuestion) => q.options.find(o => o.isCorrect)?.text.trim() ?? "";
+  const signature = questions.map(q => words(`${q.prompt} ${keyText(q)}`));
+  return questions.map((q, index) => {
+    const out: ReviewWarning[] = [];
+    if (SOURCE_REFERENCE.some(re => re.test(q.prompt))) out.push({ code: "source-reference", message: "The question refers to part of the source document (a block, example, figure or summary) that students do not see." });
+    if (LESSON_PLAN.some(re => re.test(`${q.prompt} ${keyText(q)}`))) out.push({ code: "lesson-plan", message: "The question is about the lesson plan or classroom procedure, not the subject." });
+    const key = keyText(q); const keyWords = words(key); const promptWords = words(q.prompt);
+    if (UNINFORMATIVE_KEY.test(key) || (keyWords.size >= 2 && [...keyWords].every(w => promptWords.has(w))))
+      out.push({ code: "uninformative-key", message: "The correct answer only repeats the question or carries no content." });
+    if (q.options.length < 4) out.push({ code: "few-options", message: `Only ${q.options.length} options; four plausible options measure knowledge better.` });
+    for (let other = 0; other < questions.length; other++) {
+      if (other === index) continue;
+      const sameKey = key.length > 0 && key.toLowerCase() === keyText(questions[other]!).toLowerCase();
+      const sim = jaccard(signature[index]!, signature[other]!);
+      if (sim >= 0.5 || (sameKey && sim >= 0.3)) { out.push({ code: "near-duplicate", message: `Very similar to question ${other + 1}.`, relatedIndex: other }); break; }
+    }
+    return out;
+  });
+}

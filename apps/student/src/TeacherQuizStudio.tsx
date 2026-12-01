@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { MAX_LESSON_FILE_BYTES, MAX_LESSON_TEXT_CHARS, MAX_QUIZ_QUESTIONS, questionCountSchema, sessionPlayModeSchema, type GameSnapshot, type SessionPlayMode } from "@ckadinti/contracts";
-import { ArrowRight, Check, ClipboardPaste, FileUp, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
+import { MAX_LESSON_FILE_BYTES, MAX_LESSON_TEXT_CHARS, MAX_QUIZ_QUESTIONS, questionCountSchema, reviewWarnings, sessionPlayModeSchema, type GameSnapshot, type SessionPlayMode } from "@ckadinti/contracts";
+import { AlertTriangle, ArrowRight, Check, ClipboardPaste, FileUp, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
 import { readTeacherIdentity, teacherContentApi, type TeacherLesson, type TeacherReviewQuestion, type TeacherReviewQuiz, type TeacherQuizSummary } from "./api";
 import { Badge, Button, Card } from "./ui";
 import "./teacher-review-bulk.css";
@@ -242,6 +242,9 @@ export function TeacherQuizStudio({ authToken, hostingEnabled = true, onCreateSe
     });
   }
 
+  // Rule-based checks for item-writing flaws, recomputed as the teacher edits.
+  const warnings = review ? reviewWarnings(review.questions.map(question => ({ prompt: question.prompt, options: question.options.map(option => ({ text: option.text, isCorrect: option.isCorrect })) }))) : [];
+  const flaggedCount = warnings.filter(list => list.length).length;
   return <div className="simple-page teacher-studio">
     <div className="page-heading"><div><span className="section-kicker">LESSON TO CLASSROOM QUIZ</span><h1>Build a quiz from your lesson</h1><p>Upload a PDF or paste your lesson text, generate a draft, then review and approve it before hosting.</p></div></div>
     <div className="teacher-studio-feedback">
@@ -275,8 +278,9 @@ export function TeacherQuizStudio({ authToken, hostingEnabled = true, onCreateSe
       {quizzes.length ? <div className="teacher-quiz-list">{quizzes.map(quiz => <div className="teacher-quiz-row selectable-quiz-row" key={quiz.id}><input className="teacher-quiz-checkbox" type="checkbox" aria-label={`Select ${quiz.title}`} checked={selectedQuizIds.has(quiz.id)} onChange={() => toggleQuizSelection(quiz.id)} /><div className="teacher-quiz-title"><strong>{quiz.title}</strong><small>{quiz.status.replace("-", " ")} · {quiz.difficulty} · {new Date(quiz.updatedAt).toLocaleDateString()}</small></div><Badge className={quiz.status === "approved" ? "phase-badge" : ""}>{quiz.status.replace("-", " ")}</Badge><Button variant="outline" onClick={() => void loadReview(quiz.id)} disabled={working}>Review</Button>{!hostingEnabled && quiz.status === "approved" && <a className="ui-button ui-button-outline" href={`/student-preview.html?quiz=${quiz.id}`} target="_blank" rel="noopener noreferrer">Student preview</a>}{hostingEnabled && quiz.status === "approved" && <Button onClick={() => void hostQuiz(quiz.id)} disabled={working || busy}>Host <ArrowRight size={15} /></Button>}</div>)}</div> : <div className="teacher-studio-empty">No quiz drafts yet.</div>}
     </Card>
 
-    {review && <Card className="teacher-studio-card teacher-review-panel"><div className="section-title"><div><Badge>TEACHER REVIEW</Badge><h2>{review.title}</h2></div><Badge className={review.status === "approved" ? "phase-badge" : ""}>{review.status.replace("-", " ")}</Badge></div><p>Check accuracy, answer choices, explanation, and cited lesson text. Editing a question clears its approval.</p>
+    {review && <Card className="teacher-studio-card teacher-review-panel"><div className="section-title"><div><Badge>TEACHER REVIEW</Badge><h2>{review.title}</h2></div><Badge className={review.status === "approved" ? "phase-badge" : ""}>{review.status.replace("-", " ")}</Badge></div><p>Check accuracy, answer choices, explanation, and cited lesson text. Editing a question clears its approval.</p>{flaggedCount > 0 && <p className="teacher-review-warning-summary" role="status"><AlertTriangle size={15} /> {flaggedCount} of {review.questions.length} questions have possible problems. Check the notes before approving.</p>}
       <div className="teacher-review-questions">{review.questions.map((question, index) => <article className="teacher-review-question" key={question.id}><div className="section-title"><div><Badge>QUESTION {index + 1} · {question.reviewStatus.replace("-", " ")}</Badge>{question.aiConfidence && <small>AI confidence: {question.aiConfidence}</small>}</div>{question.aiGenerated && <Button variant="outline" onClick={() => void regenerate(question.id)} disabled={working}><RefreshCw size={14} /> Regenerate</Button>}</div>
+        {warnings[index]?.length ? <div className="teacher-review-warnings" role="note"><strong><AlertTriangle size={14} /> Check before approving</strong>{warnings[index]!.map(warning => <p key={warning.code}>{warning.message}</p>)}</div> : null}
         <label className="teacher-studio-field">Prompt<textarea value={question.prompt} onChange={event => changeQuestion(question.id, { prompt: event.target.value })} /></label>
         <label className="teacher-studio-field">Explanation<textarea value={question.explanation} onChange={event => changeQuestion(question.id, { explanation: event.target.value })} /></label>
         <div className="teacher-review-meta"><label className="teacher-studio-field">Topic<input value={question.topic} onChange={event => changeQuestion(question.id, { topic: event.target.value })} /></label><label className="teacher-studio-field">Difficulty<select value={question.difficulty} onChange={event => changeQuestion(question.id, { difficulty: event.target.value as TeacherReviewQuestion["difficulty"] })}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label></div>

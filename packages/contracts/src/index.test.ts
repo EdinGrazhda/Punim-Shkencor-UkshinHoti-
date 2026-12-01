@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GameSnapshot, HostCommand, JoinRequest, gameSnapshotFromApprovedQuestions, generatedQuestionSchema, reviewQuestionSaveSchema, shuffleOptions } from "./index.js";
+import { GameSnapshot, HostCommand, JoinRequest, gameSnapshotFromApprovedQuestions, generatedQuestionSchema, reviewQuestionSaveSchema, reviewWarnings, shuffleOptions } from "./index.js";
 
 // Math.floor(0.9999999 * (i + 1)) === i, so this "random" source leaves every option where it is.
 const keepOrder = () => 0.9999999;
@@ -78,5 +78,45 @@ describe("teacher quiz contracts", () => {
     for (let game = 0; game < 4000; game++) counts[shuffleOptions(options, random).findIndex((option) => option.isCorrect)]! += 1;
     for (const count of counts) expect(count).toBeGreaterThan(850);
     for (const count of counts) expect(count).toBeLessThan(1150);
+  });
+});
+
+describe("item review warnings", () => {
+  const q = (prompt: string, key: string, wrong = ["w1", "w2", "w3"]) => ({ prompt, options: [{ text: key, isCorrect: true }, ...wrong.map(text => ({ text, isCorrect: false }))] });
+  const codes = (warnings: { code: string }[]) => warnings.map(w => w.code);
+
+  it("flags references to the source document that students never see", () => {
+    const [block, example, clean] = reviewWarnings([
+      q("According to Block 32, how many kinds of lists are there in HTML?", "Three"),
+      q("Which block describes a restart button example?", "Example 5"),
+      q("How many kinds of lists are there in HTML?", "Three kinds: ordered, unordered and description"),
+    ]);
+    expect(codes(block!)).toContain("source-reference");
+    expect(codes(example!)).toContain("source-reference");
+    expect(codes(clean!)).not.toContain("source-reference");
+  });
+
+  it("flags lesson-plan questions, circular keys and too few options", () => {
+    const [plan, circular, empty, yesNo] = reviewWarnings([
+      q("How long should the review of the previous lesson last?", "5 minutes"),
+      q("Which properties allow you to set padding for each side of an element?", "Padding properties for each side"),
+      q("What values can all padding properties have?", "The following values"),
+      { prompt: "Are negative margins allowed?", options: [{ text: "Yes", isCorrect: true }, { text: "No", isCorrect: false }] },
+    ]);
+    expect(codes(plan!)).toContain("lesson-plan");
+    expect(codes(circular!)).toContain("uninformative-key");
+    expect(codes(empty!)).toContain("uninformative-key");
+    expect(codes(yesNo!)).toEqual(["few-options"]);
+  });
+
+  it("links near-duplicate questions to each other and leaves distinct ones alone", () => {
+    const warnings = reviewWarnings([
+      q("Where is margin positioned relative to a border?", "Outside"),
+      q("What does border-radius do?", "Rounds corners"),
+      q("In the box model, where is margin positioned relative to the border?", "Outside"),
+    ]);
+    expect(warnings[0]).toContainEqual(expect.objectContaining({ code: "near-duplicate", relatedIndex: 2 }));
+    expect(warnings[2]).toContainEqual(expect.objectContaining({ code: "near-duplicate", relatedIndex: 0 }));
+    expect(codes(warnings[1]!)).toEqual([]);
   });
 });
