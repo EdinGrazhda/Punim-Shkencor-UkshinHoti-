@@ -57,6 +57,9 @@ assert.equal(session.playerResult(ben.id).correct, false);
 assert.equal(session.playerResult(ben.id).score, 0);
 const totalAfterQuestionOne = session.score(ada.id) + session.score(ben.id);
 
+// The teacher cannot skip the answer display; once it is over, "next" works.
+assert.throws(() => session.command({ type: "next" }), /reveal_in_progress/);
+now = session.state().revealUntil!;
 session.command({ type: "next" });
 assert.equal(session.state().questionIndex, 1);
 assert.equal(session.state().phase, "question");
@@ -79,6 +82,7 @@ now = session.state().question!.deadlineAt;
 assert.equal(session.answer(ben.id, lateRequest).reason, "deadline_passed");
 session.tick();
 assert.equal(session.state().phase, "reveal");
+now = session.state().revealUntil!;
 session.command({ type: "next" });
 assert.equal(session.state().phase, "ended");
 assert.equal(session.score(ada.id) + session.score(ben.id), totalAfterQuestionOne);
