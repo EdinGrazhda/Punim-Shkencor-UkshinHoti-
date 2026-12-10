@@ -102,10 +102,17 @@ describe.skipIf(!testDatabaseUrl || !runPostgresPersistence)("PostgreSQL runtime
     const resumed = await secondHost.app.inject({ method: "GET", url: "/api/v1/teachers/me/session", headers: { authorization: `Bearer ${teacherToken}` } });
     const renewedHostToken = resumed.json().session.token as string;
     await secondHost.app.inject({ method: "POST", url: `/api/v1/sessions/${code}/commands`, headers: { authorization: `Bearer ${renewedHostToken}` }, payload: { command: { type: "reveal" } } });
-    await secondHost.app.inject({ method: "POST", url: `/api/v1/sessions/${code}/commands`, headers: { authorization: `Bearer ${renewedHostToken}` }, payload: { command: { type: "next" } } });
+    // "next" is refused during the answer display; the runtime ends the game by itself afterwards.
+    let phase = "reveal";
+    for (const giveUpAt = Date.now() + 15_000; phase !== "ended" && Date.now() < giveUpAt;) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      phase = (await secondHost.app.inject({ method: "GET", url: `/api/v1/sessions/${code}` })).json().phase;
+    }
+    expect(phase).toBe("ended");
 
     const report = await secondHost.app.inject({ method: "GET", url: `/api/v1/teachers/me/sessions/${code}/results`, headers: { authorization: `Bearer ${teacherToken}` } });
     expect(report.statusCode).toBe(200);
     expect(report.json().leaderboard[0].answers[0]).toMatchObject({ correct: true, selectedAnswer: "4" });
-  });
+    expect(report.json().leaderboard[0].answers[0].responseMs).toEqual(expect.any(Number));
+  }, 30_000);
 });
