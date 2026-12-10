@@ -72,8 +72,6 @@ services:
         condition: service_healthy
       runtime-host:
         condition: service_healthy
-      teacher-content:
-        condition: service_healthy
 
 volumes:
   teacher_data:
