@@ -398,6 +398,7 @@ export class AuthoritativeSession {
     const question = this.currentQuestion();
     return PublicSessionState.parse({
       code: this.code,
+      title: this.snapshot.title,
       questionCount: this.snapshot.questions.length,
       ...(this.isTimedRepeat ? {
         sessionMode: "timed-repeat",

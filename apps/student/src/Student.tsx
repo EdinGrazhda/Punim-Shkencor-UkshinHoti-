@@ -534,7 +534,7 @@ export function Student() {
           >
             <div className="question-top">
               <div>
-                <Badge className="light-badge">CYBER SECURITY</Badge>
+                {state.title && <Badge className="light-badge">{state.title}</Badge>}
                 <p>
                   {state.sessionMode === "timed-repeat" ? `Question ${question.index + 1} · repeat mode` : `Question ${question.index + 1} of ${state.questionCount}`}
                 </p>

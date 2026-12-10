@@ -205,6 +205,8 @@ export type StudentPreviewAnswerResult = z.infer<typeof StudentPreviewAnswerResu
 
 export const PublicSessionState = z.object({
   code: z.string().length(6),
+  // Quiz title for the student and projector screens (not secret: the class sees it on the projector).
+  title: z.string().optional(),
   questionCount: z.number().int().positive(),
   sessionMode: sessionPlayModeSchema.optional(),
   sessionDurationMs: z.number().int().positive().optional(),
