@@ -104,7 +104,8 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("imports, generates, reviews and hosts
     await expect(loadApprovedSnapshot(generated.quizId, repositories)).rejects.toThrow(/Approve every question/);
     expect(host.sessions.get(session.code)!.snapshot.questions[0]!.prompt).toBe("What does the DOCTYPE html declaration tell the browser?");
     await commandHostedSession(session.code, { type: "end" });
-    expect((await getHostedSessionResults(session.code)).questions).toBe(3);
+    // Ended from the lobby: no question was played, so the report counts 0 questions.
+    expect((await getHostedSessionResults(session.code)).questions).toBe(0);
   } finally {
     if (insertedLessonId) await repositories.lessons.delete(insertedLessonId);
     await connection.close();

@@ -5,7 +5,8 @@ const localApi = "http://127.0.0.1:4310";
 export type HostedSession = { code: string; joinUrl: string; title: string; questionCount: number };
 const hostedSessions = new Map<string, { summary: HostedSession; token: string }>();
 const resultsSchema = z.object({
-  questions: z.number().int().positive(),
+  // 0 when the game was ended before the first question (runtime reports questions actually played).
+  questions: z.number().int().nonnegative(),
   leaderboard: z.array(z.object({
     id: z.string(), displayName: z.string(), score: z.number(),
     answers: z.array(z.object({
