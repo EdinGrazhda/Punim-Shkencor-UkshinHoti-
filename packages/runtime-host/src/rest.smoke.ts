@@ -113,9 +113,16 @@ const revealedPlayerResult = await app.inject({ method: "GET", url: "/api/v1/ses
 assert.equal(revealedPlayerResult.json().correctOption, 1);
 assert.equal(revealedPlayerResult.json().correct, true);
 assert.ok(revealedPlayerResult.json().score > 0);
-const ended = await app.inject({ method: "POST", url: "/api/v1/sessions/REST01/commands", headers: { authorization: `Bearer ${createdBody.hostToken}` }, payload: { command: { type: "next" } } });
-assert.equal(ended.statusCode, 200);
-assert.equal(ended.json().state.phase, "ended");
+// "next" is refused during the answer display; the runtime advances by itself afterwards.
+const skipped = await app.inject({ method: "POST", url: "/api/v1/sessions/REST01/commands", headers: { authorization: `Bearer ${createdBody.hostToken}` }, payload: { command: { type: "next" } } });
+assert.equal(skipped.statusCode, 409);
+assert.equal(skipped.json().error, "reveal_in_progress");
+let phase = revealed.json().state.phase;
+for (const giveUpAt = Date.now() + 15_000; phase !== "ended" && Date.now() < giveUpAt;) {
+  await new Promise(resolve => setTimeout(resolve, 200));
+  phase = (await app.inject({ method: "GET", url: "/api/v1/sessions/REST01" })).json().phase;
+}
+assert.equal(phase, "ended");
 const completedLeaderboard = await app.inject({ method: "GET", url: "/api/v1/students/leaderboard" });
 assert.equal(completedLeaderboard.json().leaderboard.find((row: { id: string }) => row.id === `account:${studentRegistration.json().student.id}`).gamesPlayed, 1);
 const blockedDetailedResults = await app.inject({ method: "GET", url: "/api/v1/sessions/REST01/host/results" });
@@ -123,7 +130,9 @@ assert.equal(blockedDetailedResults.statusCode, 401);
 const detailedResults = await app.inject({ method: "GET", url: "/api/v1/sessions/REST01/host/results", headers: { authorization: `Bearer ${createdBody.hostToken}` } });
 assert.equal(detailedResults.statusCode, 200);
 const adaResult = detailedResults.json().leaderboard.find((row: { id: string }) => row.id === playerId);
-assert.deepEqual(adaResult.answers[0], { questionIndex: 0, prompt: "2+2?", answered: true, selectedOption: 1, selectedAnswer: "4", correctOption: 1, correctAnswer: "4", correct: true, score: adaResult.answers[0].score });
+const { responseMs, ...adaAnswer } = adaResult.answers[0];
+assert.ok(Number.isInteger(responseMs) && responseMs >= 0, "host results must include the response time of each answer");
+assert.deepEqual(adaAnswer, { questionIndex: 0, prompt: "2+2?", answered: true, selectedOption: 1, selectedAnswer: "4", correctOption: 1, correctAnswer: "4", correct: true, score: adaAnswer.score });
 
 const loggedOut = await app.inject({ method: "POST", url: "/api/v1/teachers/logout", headers: { authorization: `Bearer ${teacherToken}` } });
 assert.equal(loggedOut.statusCode, 200);
